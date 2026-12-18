@@ -2,6 +2,8 @@
 
 import operator
 import platform
+import subprocess
+import sys
 import time
 from collections.abc import Callable
 from timeit import default_timer
@@ -58,6 +60,141 @@ class TestStockfish:
     def test_get_best_move_first_move(self, stockfish: Stockfish):
         best_move = stockfish.get_best_move()
         assert best_move in ("e2e3", "e2e4", "g1f3", "b1c3", "d2d4")
+
+    def test_streaming_get_info(self, stockfish: Stockfish):
+        stockfish.update_engine_parameters({"MultiPV": 2})
+        assert stockfish.get_streaming_info() == []
+        stockfish.start_streaming(None)
+        deadline = default_timer() + 20
+        lines: list[str] = []
+        while not lines and default_timer() < deadline:
+            time.sleep(0.05)
+            lines = stockfish.get_streaming_info()
+        assert len(lines) == 2
+        assert all(line.startswith("info depth") and " pv " in line for line in lines)
+        assert " multipv 1 " in lines[0] and " multipv 2 " in lines[1]
+        stockfish.stop_streaming()
+        assert stockfish.get_streaming_info()
+
+    def test_streaming_iterator(self, stockfish: Stockfish):
+        stockfish.start_streaming(None)
+        depths: list[int] = []
+        for lines in stockfish.iter_streaming_info():
+            depths.append(int(lines[0].split(" depth ")[1].split()[0]))
+            if len(depths) == 5:
+                break
+        assert depths == sorted(set(depths)) and len(depths) == 5
+        stockfish.stop_streaming()
+        assert len(list(stockfish.iter_streaming_info())) >= 5
+
+    def test_streaming_max_depth(self, stockfish: Stockfish):
+        with pytest.raises(TypeError):
+            stockfish.start_streaming()  # type: ignore
+        for bad_depth in (0, -1):
+            with pytest.raises(ValueError):
+                stockfish.start_streaming(bad_depth)
+        stockfish.start_streaming(8)
+        depths = [
+            int(lines[0].split(" depth ")[1].split()[0])
+            for lines in stockfish.iter_streaming_info()
+        ]
+        assert depths[-1] == 8 and depths == sorted(set(depths))
+        assert stockfish.get_streaming_info()[0].startswith("info depth 8 ")
+        with pytest.raises(RuntimeError):
+            stockfish.get_best_move()
+        stockfish.stop_streaming()
+        assert stockfish.get_best_move() is not None
+
+    def test_streaming_blocks_other_functions(self, stockfish: Stockfish):
+        with pytest.raises(RuntimeError):
+            stockfish.stop_streaming()
+        stockfish.start_streaming(None)
+        with pytest.raises(RuntimeError):
+            stockfish.start_streaming(None)
+        with pytest.raises(RuntimeError):
+            stockfish.get_best_move()
+        with pytest.raises(RuntimeError):
+            stockfish.set_fen_position("8/8/8/8/8/8/8/K1k5 w - - 0 1")
+        stockfish.stop_streaming()
+        assert stockfish.get_best_move() is not None
+
+    def test_streaming_checkmate_gives_no_info(self, stockfish: Stockfish):
+        # Black is checkmated.
+        stockfish.set_fen_position("7k/5KQ1/8/8/8/8/8/8 b - - 0 1", False)
+        stockfish.start_streaming(None)
+        stockfish.stop_streaming()
+        assert stockfish.get_streaming_info() == []
+
+    def test_dropping_object_while_streaming_quits_engine(self):
+        sf = Stockfish()
+        process = sf._stockfish
+        sf.start_streaming(None)
+        del sf  # The streaming thread must not keep the object alive.
+        assert process.wait(timeout=10) is not None
+
+    def test_streaming_multipv_above_number_of_legal_moves(self):
+        sf = Stockfish(parameters={"MultiPV": 5})
+        sf.set_fen_position("7k/8/8/8/8/8/5q2/K7 w - - 0 1")  # Only one legal move.
+        assert len(sf.get_perft(1)[1]) == 1
+        sf.start_streaming(6)
+        depths = [
+            int(lines[0].split(" depth ")[1].split()[0])
+            for lines in sf.iter_streaming_info()
+        ]
+        assert depths == [1, 2, 3, 4, 5, 6]
+        assert len(sf.get_streaming_info()) == 1
+        sf.stop_streaming()
+
+    def test_streaming_iterator_with_multipv(self):
+        sf = Stockfish(parameters={"MultiPV": 3})
+        sf.start_streaming(5)
+        snapshots = list(sf.iter_streaming_info())
+        assert len(snapshots) == 5
+        for depth, lines in enumerate(snapshots, start=1):
+            assert [f" depth {depth} " in line for line in lines] == [True] * 3
+            assert [f" multipv {i} " in line for i, line in enumerate(lines, 1)] == [
+                True
+            ] * 3
+        sf.stop_streaming()
+
+    def test_streaming_engine_crash(self):
+        sf = Stockfish()
+        sf.start_streaming(None)
+        deadline = default_timer() + 20
+        while not sf.get_streaming_info() and default_timer() < deadline:
+            time.sleep(0.01)
+        sf._stockfish.kill()
+        with pytest.raises(StockfishException):
+            while default_timer() < deadline:
+                sf.get_streaming_info()
+                time.sleep(0.01)
+        with pytest.raises(StockfishException):
+            sf.stop_streaming()
+        assert sf.get_streaming_info()
+        assert len(list(sf.iter_streaming_info())) >= 1
+        sf.send_quit_command()  # Nothing is left running, so this should do nothing.
+
+    def test_exiting_python_while_streaming_is_clean(self):
+        code = (
+            "from stockfish import Stockfish\n"
+            "sf = Stockfish()\n"
+            "sf.start_streaming(None)\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert result.returncode == 0
+        assert "Traceback" not in result.stderr
+
+    def test_quit_while_streaming(self, stockfish: Stockfish):
+        stockfish.start_streaming(None)
+        stockfish.send_quit_command()
+        assert stockfish._stockfish.poll() is not None
+        assert stockfish._stream_thread is None
 
     @pytest.mark.slow
     def test_get_best_move_time_first_move(self, stockfish: Stockfish):
