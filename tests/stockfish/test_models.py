@@ -6,6 +6,8 @@ import time
 from typing import Callable, Any
 import platform
 import operator
+import subprocess
+import sys
 
 from stockfish import Stockfish, StockfishException
 
@@ -127,6 +129,43 @@ class TestStockfish:
         sf.start_streaming(None)
         del sf  # The streaming thread must not keep the object alive.
         assert process.wait(timeout=10) is not None
+
+    def test_streaming_multipv_above_number_of_legal_moves(self):
+        sf = Stockfish(parameters={"MultiPV": 5})
+        sf.set_fen_position("7k/8/8/8/8/8/5q2/K7 w - - 0 1")  # Only one legal move.
+        assert len(sf.get_perft(1)[1]) == 1
+        sf.start_streaming(6)
+        depths = [
+            int(lines[0].split(" depth ")[1].split()[0])
+            for lines in sf.iter_streaming_info()
+        ]
+        assert depths == [1, 2, 3, 4, 5, 6]
+        assert len(sf.get_streaming_info()) == 1
+        sf.stop_streaming()
+
+    def test_streaming_iterator_with_multipv(self):
+        sf = Stockfish(parameters={"MultiPV": 3})
+        sf.start_streaming(5)
+        snapshots = list(sf.iter_streaming_info())
+        assert len(snapshots) == 5
+        for depth, lines in enumerate(snapshots, start=1):
+            assert [f" depth {depth} " in line for line in lines] == [True] * 3
+            assert [f" multipv {i} " in line for i, line in enumerate(lines, 1)] == [
+                True
+            ] * 3
+        sf.stop_streaming()
+
+    def test_exiting_python_while_streaming_is_clean(self):
+        code = (
+            "from stockfish import Stockfish\n"
+            "sf = Stockfish()\n"
+            "sf.start_streaming(None)\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, timeout=60
+        )
+        assert result.returncode == 0
+        assert "Traceback" not in result.stderr
 
     def test_quit_while_streaming(self, stockfish: Stockfish):
         stockfish.start_streaming(None)

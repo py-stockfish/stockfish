@@ -733,8 +733,12 @@ class Stockfish:
             raise RuntimeError("Already streaming.")
         if not self._stockfish.stdout:
             raise BrokenPipeError()
+        # The engine can't output more lines per depth than there are legal moves.
+        lines_per_depth = max(
+            1, min(self._parameters.multipv, len(self.get_perft(1)[1]))
+        )
         self._put("go infinite" if max_depth is None else f"go depth {max_depth}")
-        self._stream = StreamState(self._parameters.multipv, done=False)
+        self._stream = StreamState(lines_per_depth, done=False)
         self._stream_thread = threading.Thread(
             target=stream_reader,
             args=(self._stockfish.stdout, self._stream, self._debug_view),
@@ -1392,7 +1396,16 @@ class Stockfish:
             try:
                 self.stop_streaming()
             except Exception:
-                pass
+                # E.g. the streaming thread can't be joined during interpreter shutdown. That thread
+                # owns stdout, so quit by writing to stdin directly (`_put` would read stdout).
+                self._stream_thread = None
+                if self._stockfish.stdin and self._stockfish.poll() is None:
+                    try:
+                        self._stockfish.stdin.write("quit\n")
+                        self._stockfish.stdin.flush()
+                    except OSError:
+                        pass
+                    self._has_quit_command_been_sent = True
         if self._stockfish.poll() is None:
             self._put("quit")
             while self._stockfish.poll() is None:
