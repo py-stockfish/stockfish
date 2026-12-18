@@ -1,11 +1,13 @@
 # pyright: reportPrivateUsage=false
 
-import pytest
-from timeit import default_timer
-import time
-from typing import Callable, Any
-import platform
 import operator
+import platform
+import time
+from collections.abc import Callable
+from timeit import default_timer
+from typing import Any
+
+import pytest
 
 from stockfish import Stockfish, StockfishException
 
@@ -97,8 +99,8 @@ class TestStockfish:
         stockfish.get_top_moves(2)
         stockfish.get_wdl_stats(time=1)
 
-        for f in multiPvTestMap:
-            expectedMultiPvs = set(range(1, multiPvTestMap[f] + 1))
+        for f, num_multipvs in multiPvTestMap.items():
+            expectedMultiPvs = set(range(1, num_multipvs + 1))
             unexpectedMultiPvs = set(range(1, 6)) - expectedMultiPvs
             output = stockfish.raw_stockfish_output(f)
             for x in expectedMultiPvs:
@@ -365,8 +367,8 @@ class TestStockfish:
             "Hash": [-1, max_hash * 2, max_hash + 1, -2048, True, 0],
             "Not key": [0],
         }
-        for name in bad_values:
-            for val in bad_values[name]:
+        for name, values in bad_values.items():
+            for val in values:
                 with pytest.raises(ValueError):
                     stockfish.update_engine_parameters({name: val})  # type: ignore
                 with pytest.raises(ValueError):
@@ -674,16 +676,13 @@ class TestStockfish:
 
         stockfish_1_params = stockfish.get_engine_parameters()
         stockfish_2_params = stockfish_2.get_engine_parameters()
-        for key in stockfish_2_params.keys():
+        for key in stockfish_2_params:
             if key == "MultiPV":
                 assert stockfish_2_params[key] == 2 and stockfish_1_params[key] == 1
             elif key == "UCI_Elo":
                 assert stockfish_2_params[key] == 2850
                 assert stockfish_1_params[key] == 1350
-            elif key == "UCI_LimitStrength":
-                assert stockfish_2_params[key] is True
-                assert stockfish_1_params[key] is False
-            elif key == "UCI_Chess960":
+            elif key == "UCI_LimitStrength" or key == "UCI_Chess960":
                 assert stockfish_2_params[key] is True
                 assert stockfish_1_params[key] is False
             else:
@@ -721,7 +720,7 @@ class TestStockfish:
             elif key == "UCI_Chess960":
                 assert value is True
             else:
-                assert updated_parameters[key] == old_parameters[key]
+                assert value == old_parameters[key]
         assert stockfish.get_engine_parameters()["UCI_LimitStrength"] is False
         stockfish.update_engine_parameters({"UCI_Elo": 2000, "Skill Level": 19})
         assert stockfish.get_engine_parameters()["UCI_Elo"] == 2000
@@ -832,7 +831,7 @@ class TestStockfish:
     def test_get_perft(self, stockfish: Stockfish):
         move_possibilities = stockfish.get_perft(1)[1]
         assert len(move_possibilities) == 20
-        assert all(k in move_possibilities.keys() for k in ("a2a3", "g1h3"))
+        assert all(k in move_possibilities for k in ("a2a3", "g1h3"))
         assert set(move_possibilities.values()) == {1}
 
         move_possibilities2 = stockfish.get_perft(3)[1]
@@ -1465,13 +1464,13 @@ class TestStockfish:
         assert stockfish.is_development_build_of_engine() is info[4]
 
     def test_parse_stockfish_version_raise_exception(self, stockfish: Stockfish):
-        with pytest.raises(Exception):
+        with pytest.raises(RuntimeError):
             stockfish._parse_stockfish_version("not a version")
 
     def test_get_stockfish_version_from_build_date_raise_exception(
         self, stockfish: Stockfish
     ):
-        with pytest.raises(Exception):
+        with pytest.raises(RuntimeError):
             stockfish._get_stockfish_version_from_build_date("2015-12-19")
 
     def test_set_option(self, stockfish: Stockfish):

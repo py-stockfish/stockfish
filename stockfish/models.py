@@ -6,23 +6,24 @@ License: MIT. See LICENSE for more details.
 """
 
 from __future__ import annotations
-import subprocess
-from typing import Any
+
 import copy
+import datetime
 import os
+import platform
+import re
+import subprocess
+import warnings
 from dataclasses import dataclass
 from enum import Enum
-import re
-import datetime
-import warnings
-import platform
+from typing import Any, ClassVar
 
 from .types import (
-    MoveEvaluation,
-    StockfishParameters,
-    StockfishException,
-    StockfishVersion,
     Func,
+    MoveEvaluation,
+    StockfishException,
+    StockfishParameters,
+    StockfishVersion,
 )
 
 
@@ -32,7 +33,7 @@ class Stockfish:
     # Used in test_models: will count how many times the del function is called.
     _del_counter: int = 0
 
-    _RELEASES: dict[str, str] = {
+    _RELEASES: ClassVar[dict[str, str]] = {
         "18.0": "2026-01-31",
         "17.1": "2025-03-30",
         "17.0": "2024-09-06",
@@ -52,7 +53,7 @@ class Stockfish:
 
     # _PARAM_RESTRICTIONS stores the types of each of the params, and any applicable min and max values, based
     # off the Stockfish source code: https://github.com/official-stockfish/Stockfish/blob/65ece7d985291cc787d6c804a33f1dd82b75736d/src/ucioption.cpp#L58-L82
-    _PARAM_RESTRICTIONS: dict[str, tuple[type, int | None, int | None]] = {
+    _PARAM_RESTRICTIONS: ClassVar[dict[str, tuple[type, int | None, int | None]]] = {
         "Debug Log File": (str, None, None),
         "Threads": (int, 1, 1024),
         "Hash": (int, 1, 2 ** (25 if "64" in platform.machine() else 11)),
@@ -1261,7 +1262,7 @@ class Stockfish:
                 self._version.minor = 0
             self._version.major_minor = f"{self._version.major}.{self._version.minor}"
         except Exception as e:
-            raise Exception(
+            raise RuntimeError(
                 "Unable to parse Stockfish version. You may be using an unsupported version of Stockfish."
             ) from e
 
@@ -1273,11 +1274,12 @@ class Stockfish:
         }
         key_for_date = None
         for key, value in releases_datetime.items():
-            if value <= date_object:
-                if key_for_date is None or value > releases_datetime[key_for_date]:
-                    key_for_date = key
+            if value <= date_object and (
+                key_for_date is None or value > releases_datetime[key_for_date]
+            ):
+                key_for_date = key
         if key_for_date is None:
-            raise Exception(
+            raise RuntimeError(
                 "There was a problem with finding the release associated with the engine publish date."
             )
         return key_for_date

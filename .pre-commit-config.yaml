@@ -1,6 +1,6 @@
 # See https://pre-commit.com for more information
 default_language_version:
-    python: python3.10
+    python: python3
 
 ci:
     # The pre-commit CI will open PRs with revision updates for this file four times a year
@@ -10,7 +10,7 @@ ci:
 repos:
 - repo: https://github.com/astral-sh/ruff-pre-commit
   # Ruff version.
-  rev: 5ba58aca0bd5bc7c0e1c0fc45af2e88d6a2bde83 # v0.14.10
+  rev: 580f4ecf88124e8226fb96231fe92f115d14b339  # frozen: v0.17.8
   hooks:
   # Run the linter.
   - id: ruff-check
@@ -18,13 +18,13 @@ repos:
   - id: ruff-format
 
 - repo: https://github.com/pre-commit/pre-commit-hooks
-  rev: 85ef03e3b70ce63828535b85cc222e5ee8c06b7e
+  rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
   hooks:
   - id: trailing-whitespace
   - id: end-of-file-fixer
   - id: check-yaml
 
 - repo: https://github.com/pre-commit/mirrors-mypy
-  rev: 6e63c9e9c65e1df04465cdcda0f2490e89291f58
+  rev: 43728187883193f21b390f1d150b9e4c032f167a  # frozen: v2.5.0
   hooks:
   - id: mypy
