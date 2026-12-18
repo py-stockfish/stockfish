@@ -17,7 +17,7 @@ jobs:
       actions: read
     if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     steps:
-      # Doesn't use actions/checkout@v3 for security reasons
+      # Doesn't use actions/checkout for security reasons
       - name: Post comment
         uses: py-cov-action/python-coverage-comment-action@v3
         with:
