@@ -47,3 +47,6 @@ testpaths = ["tests/stockfish/test_models.py"]
 [tool.coverage.run]
 relative_files = true
 omit = ["tests/*", "stockfish/__init__.py"]
+
+[tool.ruff]
+extend-exclude = ["README.md"]
