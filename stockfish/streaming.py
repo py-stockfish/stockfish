@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import threading
 from collections import deque
 from collections.abc import Iterator
@@ -55,36 +56,21 @@ class StreamState:
 
 
 def stream_reader(stdout: IO[str], state: StreamState, debug_view: bool) -> None:
-    """Runs in the streaming thread, and is the only thing reading stdout while streaming."""
+    """Runs in the streaming thread, and is the only thing reading stdout while streaming.
+
+    This reads from the file descriptor with `os.read`, instead of calling `stdout.readline()`. A daemon
+    thread that's blocked in `readline()` holds the buffered reader's lock, and Python 3.11 and 3.12
+    kill daemon threads at interpreter exit without releasing it, which later makes Python abort."""
     try:
+        buffer = b""
         while True:
-            raw_line = stdout.readline()
-            if not raw_line:
+            chunk = os.read(stdout.fileno(), 65536)
+            if not chunk:
                 raise StockfishException("The Stockfish process ended while streaming.")
-            line = raw_line.strip()
-            if debug_view:
-                print(line)
-            tokens = line.split()
-            if tokens[:1] == ["bestmove"]:
-                return
-            if (
-                tokens[:1] != ["info"]
-                or not all(t in tokens for t in ("depth", "score", "pv"))
-                or "lowerbound" in tokens
-                or "upperbound" in tokens
-            ):
-                continue
-            depth = int(tokens[tokens.index("depth") + 1])
-            multipv = (
-                int(tokens[tokens.index("multipv") + 1]) if "multipv" in tokens else 1
-            )
-            with state.cond:
-                if depth != state.pending_depth:
-                    state.finish_depth()
-                    state.pending_depth = depth
-                state.pending[multipv] = line
-                if len(state.pending) >= state.multipv:
-                    state.finish_depth()
+            *lines, buffer = (buffer + chunk).split(b"\n")
+            for raw_line in lines:
+                if handle_line(raw_line.decode().strip(), state, debug_view):
+                    return
     # Any failure has to reach the consumer, so catch everything.
     except Exception as e:  # noqa: BLE001
         state.error = e
@@ -92,3 +78,29 @@ def stream_reader(stdout: IO[str], state: StreamState, debug_view: bool) -> None
         with state.cond:
             state.done = True
             state.cond.notify_all()
+
+
+def handle_line(line: str, state: StreamState, debug_view: bool) -> bool:
+    """Returns whether `line` is the final "bestmove" line of the search."""
+    if debug_view:
+        print(line)
+    tokens = line.split()
+    if tokens[:1] == ["bestmove"]:
+        return True
+    if (
+        tokens[:1] != ["info"]
+        or not all(t in tokens for t in ("depth", "score", "pv"))
+        or "lowerbound" in tokens
+        or "upperbound" in tokens
+    ):
+        return False
+    depth = int(tokens[tokens.index("depth") + 1])
+    multipv = int(tokens[tokens.index("multipv") + 1]) if "multipv" in tokens else 1
+    with state.cond:
+        if depth != state.pending_depth:
+            state.finish_depth()
+            state.pending_depth = depth
+        state.pending[multipv] = line
+        if len(state.pending) >= state.multipv:
+            state.finish_depth()
+    return False

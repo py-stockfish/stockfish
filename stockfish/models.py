@@ -1399,19 +1399,16 @@ class Stockfish:
         """Sends the `quit` command to the Stockfish engine, getting the process to stop."""
 
         if self._stream_thread is not None:
-            try:
-                self.stop_streaming()
-            except Exception:  # noqa: BLE001
-                # E.g. the streaming thread can't be joined during interpreter shutdown. That thread
-                # owns stdout, so quit by writing to stdin directly (`_put` would read stdout).
-                self._stream_thread = None
-                if self._stockfish.stdin and self._stockfish.poll() is None:
-                    try:
-                        self._stockfish.stdin.write("quit\n")
-                        self._stockfish.stdin.flush()
-                    except OSError:
-                        pass
-                    self._has_quit_command_been_sent = True
+            # The streaming thread owns stdout, so quit by writing to stdin directly (`_put` would read
+            # stdout). The thread ends by itself once the engine exits.
+            self._stream_thread = None
+            if self._stockfish.stdin and self._stockfish.poll() is None:
+                try:
+                    self._stockfish.stdin.write("quit\n")
+                    self._stockfish.stdin.flush()
+                except OSError:
+                    pass
+                self._has_quit_command_been_sent = True
         if self._stockfish.poll() is None:
             self._put("quit")
             while self._stockfish.poll() is None:
