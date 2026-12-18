@@ -116,7 +116,7 @@ class TestStockfish:
         stockfish.stop_streaming()
         assert stockfish.get_best_move() is not None
 
-    def test_streaming_checkmate_has_no_best_move(self, stockfish: Stockfish):
+    def test_streaming_checkmate_gives_no_info(self, stockfish: Stockfish):
         # Black is checkmated.
         stockfish.set_fen_position("7k/5KQ1/8/8/8/8/8/8 b - - 0 1", False)
         stockfish.start_streaming(None)
@@ -154,6 +154,23 @@ class TestStockfish:
                 True
             ] * 3
         sf.stop_streaming()
+
+    def test_streaming_engine_crash(self):
+        sf = Stockfish()
+        sf.start_streaming(None)
+        deadline = default_timer() + 20
+        while not sf.get_streaming_info() and default_timer() < deadline:
+            time.sleep(0.01)
+        sf._stockfish.kill()
+        with pytest.raises(StockfishException):
+            while default_timer() < deadline:
+                sf.get_streaming_info()
+                time.sleep(0.01)
+        with pytest.raises(StockfishException):
+            sf.stop_streaming()
+        assert sf.get_streaming_info()
+        assert len(list(sf.iter_streaming_info())) >= 1
+        sf.send_quit_command()  # Nothing is left running, so this should do nothing.
 
     def test_exiting_python_while_streaming_is_clean(self):
         code = (

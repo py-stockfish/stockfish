@@ -784,6 +784,9 @@ class Stockfish:
         """Stops the stream.
         The engine can be used normally again afterwards.
 
+        If the engine crashed during the stream, the resulting `StockfishException` is raised here (once).
+        The last depth reached is still available from `get_streaming_info()` afterwards.
+
         Example:
 
         >>> stockfish.stop_streaming()
@@ -798,8 +801,9 @@ class Stockfish:
             pass  # The process has died; the streaming thread will report it.
         self._stream_thread.join()
         self._stream_thread = None
-        if self._stream.error is not None:
-            raise self._stream.error
+        error, self._stream.error = self._stream.error, None
+        if error is not None:
+            raise error
 
     def _get_best_move_from_sf_popen_process(
         self, store_raw_output_for: Func | None
