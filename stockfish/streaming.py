@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 import threading
 from collections import deque
 from collections.abc import Iterator
@@ -39,7 +40,8 @@ class StreamState:
         next_seq = 0
         while True:
             with self.cond:
-                self.cond.wait_for(lambda: self.seq > next_seq or self.done)
+                while self.seq <= next_seq and not self.done:
+                    self.cond.wait()
                 if self.seq > next_seq:
                     oldest = self.seq - len(self.history)
                     next_seq = max(next_seq, oldest)
@@ -83,7 +85,8 @@ def stream_reader(stdout: IO[str], state: StreamState, debug_view: bool) -> None
                 state.pending[multipv] = line
                 if len(state.pending) >= state.multipv:
                     state.finish_depth()
-    except Exception as e:
+    # Any failure has to reach the consumer, so catch everything.
+    except Exception as e:  # noqa: BLE001
         state.error = e
     finally:
         with state.cond:

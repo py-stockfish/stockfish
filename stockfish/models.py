@@ -1401,7 +1401,7 @@ class Stockfish:
         if self._stream_thread is not None:
             try:
                 self.stop_streaming()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 # E.g. the streaming thread can't be joined during interpreter shutdown. That thread
                 # owns stdout, so quit by writing to stdin directly (`_put` would read stdout).
                 self._stream_thread = None

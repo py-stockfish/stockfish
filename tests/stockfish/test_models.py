@@ -181,7 +181,11 @@ class TestStockfish:
             "sf.start_streaming(None)\n"
         )
         result = subprocess.run(
-            [sys.executable, "-c", code], capture_output=True, text=True, timeout=60
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
         )
         assert result.returncode == 0
         assert "Traceback" not in result.stderr
