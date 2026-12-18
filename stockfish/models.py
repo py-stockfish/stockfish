@@ -16,7 +16,10 @@ import re
 import datetime
 import warnings
 import platform
+import threading
+from collections.abc import Iterator
 
+from .streaming import StreamState, stream_reader
 from .types import (
     MoveEvaluation,
     StockfishParameters,
@@ -31,6 +34,10 @@ class Stockfish:
 
     # Used in test_models: will count how many times the del function is called.
     _del_counter: int = 0
+
+    # Set while a stream (see `start_streaming`) is running. A class attribute so it exists even
+    # if `__init__` fails part way and `__del__` still runs.
+    _stream_thread: threading.Thread | None = None
 
     _RELEASES: dict[str, str] = {
         "18.0": "2026-01-31",
@@ -108,6 +115,7 @@ class Stockfish:
         >>> stockfish = Stockfish()
         """
         self._debug_view: bool = debug_view
+        self._stream = StreamState()
 
         self._path: str = path
         self._stockfish = subprocess.Popen(
@@ -254,6 +262,10 @@ class Stockfish:
     def _put(self, command: str) -> None:
         """Sends a command to the Stockfish engine. Note that this function shouldn't be called if
         there's any existing output in stdout that's still needed."""
+        if self._stream_thread is not None:
+            raise RuntimeError(
+                "Stockfish is streaming; call stop_streaming() before using other functions."
+            )
         if not self._stockfish.stdin:
             raise BrokenPipeError()
         if any(x in command for x in ("\n", "\r")):
@@ -693,6 +705,97 @@ class Stockfish:
         """
         self._go_time(time)
         return self._get_best_move_from_sf_popen_process(self.get_best_move_time)
+
+    def start_streaming(self, max_depth: int | None) -> None:
+        """Starts a search in the current position, and returns immediately. The engine keeps searching
+        deeper in the background until it reaches `max_depth`, or until `stop_streaming()` is called.
+        While streaming, any other function that talks to the engine raises a `RuntimeError`.
+
+        Use `get_streaming_info()` or `iter_streaming_info()` to read the results.
+
+        `stop_streaming()` must always be called to end the stream, even if the engine has already
+        reached `max_depth` and ended the search by itself. Until it's called, other functions that
+        talk to the engine will raise a `RuntimeError`.
+
+        `max_depth`
+
+        - The depth at which the search ends (a positive integer), or `None` to search until stopped.
+          Setting a max depth is recommended, so that the engine can't end up searching forever even if
+          you forget to call `stop_streaming()`.
+
+        Example:
+
+        >>> stockfish.start_streaming(None)
+        """
+        if max_depth is not None and max_depth < 1:
+            raise ValueError("max_depth must be positive")
+        if self._stream_thread is not None:
+            raise RuntimeError("Already streaming.")
+        if not self._stockfish.stdout:
+            raise BrokenPipeError()
+        self._put("go infinite" if max_depth is None else f"go depth {max_depth}")
+        self._stream = StreamState(self._parameters.multipv, done=False)
+        self._stream_thread = threading.Thread(
+            target=stream_reader,
+            args=(self._stockfish.stdout, self._stream, self._debug_view),
+            daemon=True,
+        )
+        self._stream_thread.start()
+
+    def get_streaming_info(self) -> list[str]:
+        """Returns the raw `info` lines from the deepest depth the stream has completed so far (one line
+        per multipv line), or an empty list if no depth has been completed yet. It returns immediately,
+        so it can return the same depth again if the engine hasn't finished the next one.
+        After `stop_streaming()`, it keeps returning the last depth reached.
+
+        Example:
+
+        >>> stockfish.get_streaming_info()
+        ['info depth 22 seldepth 30 multipv 1 score cp 31 nodes 1203322 nps 1500000 ... pv e2e4 e7e5 g1f3']
+        """
+        state = self._stream
+        with state.cond:
+            if state.error is not None:
+                raise state.error
+            return list(state.history[-1]) if state.history else []
+
+    def iter_streaming_info(self) -> Iterator[list[str]]:
+        """Returns a generator that yields the raw `info` lines of each depth as it's completed, starting
+        with the first depth of the current (or most recent) stream. It blocks while waiting for the next
+        depth, and ends once the stream has stopped and all its depths have been yielded.
+        Only the 256 most recent depths are kept, so a consumer that falls further behind than that skips ahead.
+
+        Example:
+
+        >>> stockfish.start_streaming(None)
+        >>> for lines in stockfish.iter_streaming_info():
+        ...     print(lines[0])
+        ...     if "depth 30 " in lines[0]:
+        ...         break
+        >>> stockfish.stop_streaming()
+        """
+        return self._stream.snapshots()
+
+    def stop_streaming(self) -> None:
+        """Stops the stream.
+        The engine can be used normally again afterwards.
+
+        Example:
+
+        >>> stockfish.stop_streaming()
+        """
+        if self._stream_thread is None:
+            raise RuntimeError("Not currently streaming.")
+        try:
+            if self._stockfish.poll() is None and self._stockfish.stdin:
+                self._stockfish.stdin.write("stop\n")
+                self._stockfish.stdin.flush()
+        except OSError:
+            pass  # The process has died; the streaming thread will report it.
+        self._stream_thread.join()
+        self._stream_thread = None
+        if self._stream.error is not None:
+            raise self._stream.error
 
     def _get_best_move_from_sf_popen_process(
         self, store_raw_output_for: Func | None
@@ -1285,6 +1388,11 @@ class Stockfish:
     def send_quit_command(self) -> None:
         """Sends the `quit` command to the Stockfish engine, getting the process to stop."""
 
+        if self._stream_thread is not None:
+            try:
+                self.stop_streaming()
+            except Exception:
+                pass
         if self._stockfish.poll() is None:
             self._put("quit")
             while self._stockfish.poll() is None:

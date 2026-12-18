@@ -168,6 +168,34 @@ Time constraint is in milliseconds
 e2e4
 ```
 
+### Stream the engine's search while it keeps running
+
+`start_streaming(max_depth)` makes the engine search the current position, and returns immediately. `max_depth` is required: pass an int to end the search at that depth, or `None` to search until you stop it. Setting a max depth is recommended, so that the engine can't end up searching forever if `stop_streaming()` is accidentally never called.
+
+While it runs, `get_streaming_info()` returns the raw `info` lines (one per MultiPV line) of the deepest depth completed so far, whenever you call it.
+
+`stop_streaming()` stops the search. It must always be called to end the stream, even if the engine has already reached `max_depth` by itself.
+
+```python
+stockfish.start_streaming(None)
+time.sleep(2)
+stockfish.get_streaming_info() # e.g., ['info depth 24 seldepth 33 multipv 1 score cp 28 ... pv e2e4 e7e5 g1f3']
+stockfish.stop_streaming()
+```
+
+`iter_streaming_info()` is a generator that yields each depth's lines as it's completed, and ends once the stream has stopped:
+
+```python
+stockfish.start_streaming(None)
+for lines in stockfish.iter_streaming_info():
+    print(lines[0])
+    if " depth 30 " in lines[0]:
+        break
+stockfish.stop_streaming()
+```
+
+While streaming, other functions that talk to the engine (`get_best_move`, `set_fen_position`, etc) raise a `RuntimeError`, so call `stop_streaming()` first. Only the 256 most recent depths are kept for the generator.
+
 ### Check if a move is legal in the current position
 
 Returns True if the passed in move is legal in the current position.
