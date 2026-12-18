@@ -2,11 +2,12 @@
 
 [Full report](https://htmlpreview.github.io/?https://github.com/py-stockfish/stockfish/blob/python-coverage-comment-action-data/htmlcov/index.html)
 
-| Name                |    Stmts |     Miss |   Branch |   BrPart |   Cover |   Missing |
-|-------------------- | -------: | -------: | -------: | -------: | ------: | --------: |
-| stockfish/models.py |      544 |       15 |      210 |       20 |     95% |140-\>143, 146, 203-\>206, 221, 240-\>exit, 246, 259, 261, 269, 277, 282, 492-\>497, 601, 761, 781, 833, 860, 930, 1007-\>1061, 1018, 1052-\>1058, 1219-\>1217 |
-| stockfish/types.py  |       40 |        2 |        6 |        2 |     91% |    74, 76 |
-| **TOTAL**           |  **584** |   **17** |  **216** |   **22** | **95%** |           |
+| Name                   |    Stmts |     Miss |   Branch |   BrPart |   Cover |   Missing |
+|----------------------- | -------: | -------: | -------: | -------: | ------: | --------: |
+| stockfish/models.py    |      594 |       20 |      230 |       22 |     95% |148-\>151, 154, 211-\>214, 229, 248-\>exit, 254, 271, 273, 281, 289, 294, 504-\>509, 613, 736, 801-802, 872, 892, 944, 971, 1041, 1118-\>1172, 1129, 1163-\>1169, 1330-\>1328, 1405-\>1412, 1409-1410 |
+| stockfish/streaming.py |       72 |        2 |       24 |        2 |     96% |    52, 86 |
+| stockfish/types.py     |       40 |        2 |        6 |        2 |     91% |    74, 76 |
+| **TOTAL**              |  **706** |   **24** |  **260** |   **26** | **95%** |           |
 
 
 ## Setup coverage badge
